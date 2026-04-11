@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Die Faktor-Maschine: Primfaktorzerlegung</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            background-color: #f8fafc;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-image: radial-gradient(#cbd5e1 1px, transparent 1px);
+            background-size: 20px 20px;
+        }
+
+        /* Animations für neue Blöcke und fertige Primzahlen */
+        @keyframes popIn {
+            0% { transform: scale(0.5); opacity: 0; }
+            70% { transform: scale(1.1); }
+            100% { transform: scale(1); opacity: 1; }
+        }
+
+        @keyframes shine {
+            0% { filter: brightness(1); transform: scale(1); }
+            50% { filter: brightness(1.3); transform: scale(1.05); }
+            100% { filter: brightness(1); transform: scale(1); }
+        }
+
+        .animate-pop {
+            animation: popIn 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+        }
+
+        .animate-shine {
+            animation: shine 1s ease-in-out infinite alternate;
+        }
+
+        /* Verhindert Textmarkierung beim Klicken */
+        .no-select {
+            user-select: none;
+        }
+
+        /* Stil für den Mal-Punkt (Multiplikationszeichen) */
+        .math-dot {
+            display: inline-block;
+            transform: translateY(-5px); /* Hebt den Punkt leicht an für bessere Optik */
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center py-10 px-4 text-slate-800">
+
+    <div class="w-full max-w-5xl bg-white rounded-3xl shadow-2xl overflow-hidden border border-slate-200">
+        
+        <!-- Header -->
+        <div class="bg-indigo-600 text-white p-6 text-center relative overflow-hidden">
+            <!-- Dekorative Hintergrundkreise -->
+            <div class="absolute top-0 left-0 w-32 h-32 bg-white opacity-10 rounded-full -translate-x-10 -translate-y-10"></div>
+            <div class="absolute bottom-0 right-0 w-48 h-48 bg-white opacity-10 rounded-full translate-x-10 translate-y-10"></div>
+            
+            <h1 class="text-4xl font-extrabold mb-2 relative z-10">Die Faktor-Maschine</h1>
+            <p class="text-indigo-100 text-lg relative z-10">Zerlege die Zahlen, bis nur noch unzerstörbare Primzahlen (⭐) übrig sind!</p>
+        </div>
+
+        <!-- Steuerungsbereich -->
+        <div class="bg-indigo-50 border-b border-indigo-100 p-6 flex flex-col sm:flex-row justify-center items-center gap-4">
+            <label for="number-select" class="text-lg font-bold text-indigo-900">Wähle eine Startzahl:</label>
+            <select id="number-select" onchange="startNewGame()" class="bg-white border-2 border-indigo-300 text-indigo-900 text-xl font-bold rounded-xl focus:ring-indigo-500 focus:border-indigo-500 block p-2.5 shadow-sm cursor-pointer hover:border-indigo-400 transition-colors">
+                <option value="12">12</option>
+                <option value="18">18</option>
+                <option value="24" selected>24</option>
+                <option value="30">30</option>
+                <option value="36">36</option>
+                <option value="42">42</option>
+                <option value="60">60</option>
+                <option value="72">72</option>
+                <option value="90">90</option>
+                <option value="100">100</option>
+                <option value="120">120</option>
+            </select>
+            <button onclick="startNewGame()" class="ml-2 bg-indigo-500 hover:bg-indigo-600 text-white font-bold py-2 px-6 rounded-xl shadow-md transition-all active:scale-95">
+                Neu Starten
+            </button>
+        </div>
+
+        <!-- Arbeitsbereich (Die Kette) -->
+        <div class="p-8 min-h-[400px] flex flex-col items-center justify-center relative">
+            
+            <!-- Hier wird die Kette hineingerendert -->
+            <div id="chain-container" class="flex flex-wrap items-center justify-center gap-y-8 no-select">
+                <!-- Dynamischer Inhalt durch JavaScript -->
+            </div>
+
+            <!-- Nachrichten-Box für Feedback -->
+            <div id="message-box" class="mt-12 opacity-0 transition-opacity duration-300 min-h-[60px] max-w-lg w-full text-center p-4 rounded-xl font-bold text-lg shadow-md border-2">
+                <!-- Nachrichten (z.B. Fehler oder Erfolg) -->
+            </div>
+
+        </div>
+    </div>
+
+    <!-- JavaScript Logik -->
+    <script>
+        // --- 1. Hilfsfunktionen ---
+        
+        // Prüft, ob eine Zahl eine Primzahl ist
+        function isPrime(num) {
+            if (num <= 1) return false;
+            if (num <= 3) return true;
+            if (num % 2 === 0 || num % 3 === 0) return false;
+            let i = 5;
+            while (i * i <= num) {
+                if (num % i === 0 || num % (i + 2) === 0) return false;
+                i += 6;
+            }
+            return true;
+        }
+
+        // --- 2. State (Zustand der Anwendung) ---
+        let factorsIdCounter = 1;
+        // factors ist ein Array aus Objekten: { id: 1, val: 24 }
+        let currentFactors = []; 
+        let splittingId = null; // ID des Blocks, der gerade zerlegt wird
+        let targetNumber = 24;
+
+        // --- 3. Kern-Logik ---
+
+        function startNewGame() {
+            const selectEl = document.getElementById('number-select');
+            targetNumber = parseInt(selectEl.value);
+            
+            // Zurücksetzen
+            factorsIdCounter = 1;
+            splittingId = null;
+            currentFactors = [{ id: factorsIdCounter++, val: targetNumber }];
+            
+            hideMessage();
+            render();
+        }
+
+        // Öffnet die Eingabefelder für einen bestimmten Block
+        function startSplit(id) {
+            splittingId = id;
+            hideMessage();
+            render();
+        }
+
+        // Bricht den Split-Vorgang ab
+        function cancelSplit() {
+            splittingId = null;
+            hideMessage();
+            render();
+        }
+
+        // Bestätigt die Eingabe und teilt den Block
+        function confirmSplit(id) {
+            const factorObj = currentFactors.find(f => f.id === id);
+            if (!factorObj) return;
+
+            const input1 = document.getElementById(`split1_${id}`).value;
+            const input2 = document.getElementById(`split2_${id}`).value;
+
+            // Eingaben validieren
+            if (!input1 || !input2) {
+                showMessage("Bitte gib in beide Felder eine Zahl ein!", "error");
+                return;
+            }
+
+            const val1 = parseInt(input1);
+            const val2 = parseInt(input2);
+
+            if (val1 === 1 || val2 === 1) {
+                showMessage("Die 1 hilft uns nicht weiter! Suche echte, andere Faktoren.", "error");
+                return;
+            }
+
+            if (val1 * val2 !== factorObj.val) {
+                showMessage(`Fehler! ${val1} &middot; ${val2} ergibt nicht ${factorObj.val}. Versuche es nochmal!`, "error");
+                return;
+            }
+
+            // Erfolgreich! Block in der Liste ersetzen
+            const index = currentFactors.findIndex(f => f.id === id);
+            
+            // Wir fügen zwei neue Objekte ein
+            currentFactors.splice(index, 1, 
+                { id: factorsIdCounter++, val: val1 },
+                { id: factorsIdCounter++, val: val2 }
+            );
+
+            splittingId = null;
+            showMessage("Super zerlegt!", "success");
+            
+            // Kurze Verzögerung für das Rendern, damit die Erfolgsmeldung sichtbar bleibt
+            setTimeout(() => {
+                render();
+            }, 300);
+        }
+
+        // Feedback-Nachrichten anzeigen
+        function showMessage(text, type) {
+            const msgBox = document.getElementById('message-box');
+            msgBox.innerHTML = text;
+            msgBox.style.opacity = '1';
+            
+            if (type === 'error') {
+                msgBox.className = "mt-12 transition-opacity duration-300 min-h-[60px] max-w-lg w-full text-center p-4 rounded-xl font-bold text-lg shadow-md border-2 bg-red-100 border-red-400 text-red-700";
+            } else if (type === 'success') {
+                msgBox.className = "mt-12 transition-opacity duration-300 min-h-[60px] max-w-lg w-full text-center p-4 rounded-xl font-bold text-lg shadow-md border-2 bg-green-100 border-green-400 text-green-700";
+            } else if (type === 'win') {
+                msgBox.className = "mt-12 transition-opacity duration-300 min-h-[60px] max-w-lg w-full text-center p-6 rounded-2xl font-black text-2xl shadow-xl border-4 bg-yellow-100 border-yellow-500 text-yellow-800 animate-pop";
+            }
+        }
+
+        function hideMessage() {
+            const msgBox = document.getElementById('message-box');
+            msgBox.style.opacity = '0';
+        }
+
+        // --- 4. Render-Logik (Zeichnet die Blöcke auf den Bildschirm) ---
+        function render() {
+            const container = document.getElementById('chain-container');
+            let html = '';
+            let isAllPrime = true;
+
+            currentFactors.forEach((factor, index) => {
+                const isP = isPrime(factor.val);
+                if (!isP) isAllPrime = false;
+
+                // Ist dieser Block gerade im "Bearbeitungs-Modus"?
+                if (splittingId === factor.id) {
+                    html += `
+                        <div class="flex flex-col items-center bg-slate-100 p-3 rounded-2xl border-4 border-indigo-300 shadow-inner animate-pop mx-2">
+                            <div class="text-indigo-800 font-extrabold text-xl mb-1 flex flex-col items-center">
+                                <span>${factor.val}</span>
+                                <span class="text-indigo-400 text-sm leading-none mt-1">↓</span>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <input type="number" id="split1_${factor.id}" min="2" class="w-16 h-16 text-center text-2xl font-bold rounded-xl border border-slate-300 focus:outline-none focus:ring-4 focus:ring-indigo-200 focus:border-indigo-500 shadow-sm transition-all" placeholder="?">
+                                <span class="text-3xl font-black text-slate-500 math-dot">&middot;</span>
+                                <input type="number" id="split2_${factor.id}" min="2" class="w-16 h-16 text-center text-2xl font-bold rounded-xl border border-slate-300 focus:outline-none focus:ring-4 focus:ring-indigo-200 focus:border-indigo-500 shadow-sm transition-all" placeholder="?">
+                                
+                                <div class="flex flex-col gap-1 ml-2">
+                                    <button onclick="confirmSplit(${factor.id})" class="bg-green-500 hover:bg-green-600 text-white w-10 h-8 rounded-lg flex justify-center items-center font-bold shadow transition-colors" title="Bestätigen">✓</button>
+                                    <button onclick="cancelSplit()" class="bg-slate-400 hover:bg-slate-500 text-white w-10 h-8 rounded-lg flex justify-center items-center font-bold shadow transition-colors text-xs" title="Abbrechen">✕</button>
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                } else {
+                    // Normaler Anzeige-Modus
+                    if (isP) {
+                        // PRIMZAHL (Grün & Leuchtend)
+                        html += `
+                            <div class="flex flex-col justify-center items-center w-24 h-32 bg-gradient-to-br from-green-400 to-green-600 rounded-2xl shadow-lg border-2 border-green-300 text-white transform hover:-translate-y-2 transition-transform cursor-default relative animate-pop mx-1">
+                                <span class="absolute top-2 text-[10px] uppercase font-bold opacity-80 tracking-wider">Primzahl</span>
+                                <span class="text-4xl font-extrabold mt-2 drop-shadow-md">${factor.val}</span>
+                                <div class="absolute -bottom-3 -right-3 text-4xl animate-shine drop-shadow-md">⭐</div>
+                            </div>
+                        `;
+                    } else {
+                        // ZUSAMMENGESETZTE ZAHL (Blau & Klickbar)
+                        html += `
+                            <div onclick="startSplit(${factor.id})" class="flex flex-col justify-center items-center w-24 h-32 bg-gradient-to-br from-blue-500 to-indigo-600 rounded-2xl shadow-md border-2 border-indigo-300 text-white cursor-pointer hover:shadow-xl hover:scale-110 transition-all group relative animate-pop mx-1">
+                                <span class="absolute top-2 text-xs uppercase font-bold opacity-0 group-hover:opacity-100 transition-opacity bg-white text-indigo-700 px-2 py-1 rounded-full shadow-sm">Zerlegen</span>
+                                <span class="text-4xl font-bold group-hover:scale-90 transition-transform drop-shadow-md">${factor.val}</span>
+                                <span class="absolute bottom-2 text-indigo-200 text-sm font-semibold opacity-80 group-hover:opacity-0 transition-opacity">Klick mich!</span>
+                            </div>
+                        `;
+                    }
+                }
+
+                // Das Mal-Zeichen zwischen den Blöcken (außer nach dem letzten)
+                if (index < currentFactors.length - 1) {
+                    html += `
+                        <span class="text-5xl font-black text-slate-300 px-2 flex items-center animate-pop math-dot">&middot;</span>
+                    `;
+                }
+            });
+
+            container.innerHTML = html;
+
+            // Fokus auf das erste Eingabefeld setzen, wenn ein Block aufgesplittet wird
+            if (splittingId !== null) {
+                // Kurze Verzögerung, damit DOM fertig gerendert ist
+                setTimeout(() => {
+                    const input = document.getElementById(`split1_${splittingId}`);
+                    if(input) input.focus();
+                }, 50);
+            }
+
+            // Gewinn-Bedingung prüfen
+            if (isAllPrime && currentFactors.length > 1 && splittingId === null) {
+                // Wir bauen den finalen String für die Erfolgsmeldung
+                const primeString = currentFactors.map(f => f.val).join(" &middot; ");
+                showMessage(`
+                    Herzlichen Glückwunsch! 🎉<br>
+                    Du hast die Primfaktorzerlegung gefunden:<br>
+                    <span class="text-3xl mt-2 block">${targetNumber} = ${primeString}</span>
+                `, "win");
+            }
+        }
+
+        // --- Event Listener für Enter-Taste in den Inputs ---
+        // Dies erlaubt es den Schülern, einfach "Enter" zu drücken statt auf den Haken zu klicken
+        document.addEventListener('keypress', function(e) {
+            if (e.key === 'Enter' && splittingId !== null) {
+                // Prüfen ob der aktive Fokus in einem der beiden Input-Felder liegt
+                if (document.activeElement.id === `split1_${splittingId}` || 
+                    document.activeElement.id === `split2_${splittingId}`) {
+                    confirmSplit(splittingId);
+                }
+            }
+        });
+
+        // App starten, sobald die Seite geladen ist
+        window.onload = startNewGame;
+
+    </script>
+</body>
+</html>
